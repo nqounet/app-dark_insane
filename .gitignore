@@ -1,0 +1,7 @@
+/local/
+*.bak
+*.log
+/log/*
+/var/*
+
+!.gitkeep

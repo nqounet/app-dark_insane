@@ -1,0 +1,154 @@
+use lib 'lib';
+use Path::Tiny qw(path tempdir);
+use Capture::Tiny qw(capture_stdout);
+use App::scan_prereqs_cpanfile;
+use Test::RedisServer;
+use Proclet;
+
+$ENV{TMPDIR} = '/tmp/mnt';
+
+desc 'install perl modules';
+task install => sub {
+    sh q(cpanm --with-recommends --with-develop --with-all-features --installdeps .);
+};
+
+namespace clear => sub {
+    desc 'clear logs';
+    task logs => sub {
+        sh q(rm -f log/*.log);
+    };
+};
+
+namespace migration => sub {
+    desc 'migration development';
+    task development => sub {
+        sh qw(env MOJO_MODE=development vendor/bin/carton exec -- tools/migration.pl);
+
+    };
+    desc 'migration production';
+    task production => sub {
+        sh qw(env MOJO_MODE=production vendor/bin/carton exec -- tools/migration.pl);
+
+    };
+};
+
+namespace serve => sub {
+    desc 'serve development';
+    task development => sub {
+        sh qw(daiku hdiutil:detach);
+        sh qw(daiku hdiutil:attach);
+        my $redis = Test::RedisServer->new(
+            auto_start => 0,
+            tmpdir     => tempdir(),
+        );
+        $ENV{REDIS_SERVER} = $redis->connect_info;    # 最後の値を取得している
+        my $proclet = Proclet->new(color => 1);
+        $proclet->service(
+            code   => [qw{env MOJO_MODE=development vendor/bin/carton exec -- morbo script/app}],
+            worker => 1,
+            tag    => 'app'
+        );
+        $proclet->service(
+            code => sub {
+                $redis->exec;
+            },
+            worker => 1,
+            tag    => 'redis'
+        );
+        $proclet->run;
+    };
+};
+
+task test => sub {
+    desc 'run test';
+    sh qw(env MOJO_MODE=testing vendor/bin/carton exec -- prove --rc=t/proverc), qw(
+        t/lib.t
+        t/t.t
+    );
+};
+
+desc 'run all tests';
+task tests => sub {
+    sh qw(daiku hdiutil:detach);
+    sh qw(daiku hdiutil:attach);
+    $ENV{PERL5OPT}  = 'MCarp=verbose';
+    $ENV{MOJO_MODE} = 'testing';
+    sh qw(vendor/bin/carton exec -- prove --rc=t/proverc);
+    sh qw(daiku hdiutil:detach);
+};
+
+namespace hdiutil => sub {
+    my $dir = '/tmp/mnt';
+    task attach => sub {
+        my $drive = capture_stdout sub {
+            sh q{hdiutil attach -nomount ram://1024000};
+        };
+        chomp $drive;
+        sh qq{newfs_hfs $drive};
+        sh qq{mkdir $dir} unless -d $dir;
+        sh qq{mount -t hfs $drive $dir};
+    };
+    task detach => sub {
+        my $info = capture_stdout sub {
+            sh q{hdiutil info};
+        };
+        my $drive;
+        for my $line (split /\n/, $info) {
+            next unless $line =~ /$dir/ms;
+            ($drive) = $line =~ /\A([^\s]+)\s/ms;
+            last;
+        }
+        return unless $drive;
+        sh qq{echo 'detach $drive ...'};
+        sh qq{hdiutil detach $drive};
+    };
+};
+
+namespace generate => sub {
+    desc 'generate cpanfile';
+    task cpanfile => sub {
+        my $stdout = capture_stdout sub {
+            sh q(scan-prereqs-cpanfile --ignore=public,templates,var);
+        };
+        path('cpanfile')->spew($stdout);
+    };
+    desc 'generate schema.sql';
+    task ddl => sub {
+        my $stdout = capture_stdout sub {
+            sh
+                q(mysqldump --user=dark_insane --password=fqw43ZTGEf3txsw4fj0un9JojUlUol7j --no-data --compact --ignore-table=dark_insane.git_ddl_version dark_insane);
+        };
+        path('sql/schema.sql')->spew($stdout);
+    };
+};
+
+namespace carton => sub {
+    task install => sub {
+        sh qw(vendor/bin/carton install --cached --deployment);
+    };
+    task snapshot => sub {
+        sh qw(vendor/bin/carton install --cached);
+    };
+    task new => sub {
+        sh qw(vendor/bin/carton install);
+    };
+    task refresh => sub {
+        sh q(daiku generate:cpanfile);
+        sh q(plenv local clean-5.20);
+        sh q(vendor/bin/carton install);
+        sh q(vendor/bin/carton update);
+        sh q(rm -rf vendor/cache);
+        sh q(vendor/bin/carton bundle);
+        sh q(plenv local 5.20.1);
+    };
+    task update => sub {
+        sh q(plenv local clean-5.20);
+        sh q(vendor/bin/carton install --cached --deployment || exit 0);
+        sh q(vendor/bin/carton install --cached);
+        sh q(vendor/bin/carton install);
+        sh q(vendor/bin/carton bundle);
+        sh q(plenv local 5.20.1);
+    };
+};
+
+task default => sub { sh qw{daiku -T} };

@@ -1,0 +1,6 @@
+% title 'Login';
+%= form_for '/login', method => 'POST', begin
+    <p>user_id : <%= text_field 'id' =%></p>
+    <p>password : <%= password_field 'pw' =%></p>
+    <p><%= submit_button 'ログイン' =%></p>
+% end

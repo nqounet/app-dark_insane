@@ -1,0 +1,8 @@
+% title 'Register';
+%= form_for '/register', method => 'POST', begin
+    <p>userid : <%= text_field 'id' =%></p>
+    <p>name : <%= text_field 'name' =%></p>
+    <p>password : <%= password_field 'pw' =%></p>
+    <p>confirm : <%= password_field 'pw_confirm' =%></p>
+    <p><%= submit_button '登録' =%></p>
+% end

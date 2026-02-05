@@ -1,0 +1,7 @@
+use strict;
+use warnings;
+use lib 'lib';
+
+# Start command line interface for application
+require Mojolicious::Commands;
+Mojolicious::Commands->start_app('DarkInsane' => 'psgi');

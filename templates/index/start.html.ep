@@ -1,0 +1,3 @@
+% title 'Dark Insane';
+<p><%= link_to 'Log in' => '/login' %></p>
+<p><%= link_to 'Sign up' => '/register' %></p>

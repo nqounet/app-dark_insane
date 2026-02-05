@@ -1,0 +1,10 @@
+--lib
+--color
+--failures
+--recurse
+--merge
+--timer
+--trap
+--verbose
+-P t::Util::redis
+t
